@@ -367,13 +367,17 @@ class TrainingService(ITrainingService):
 
             # Import Modal function dynamically
             try:
-                train_function = Function.lookup(
+                # Modal calls block; run them in a thread so the event loop
+                # keeps serving requests while training runs.
+                train_function = await asyncio.to_thread(
+                    Function.lookup,
                     self.modal_app_name,
                     self.modal_function_name,
                 )
 
                 # Call training function
-                result = train_function.remote(
+                result = await asyncio.to_thread(
+                    train_function.remote,
                     job_id=str(job_id),
                     dataset_s3_path=dataset_s3_path,
                     output_s3_path=output_s3_path,
