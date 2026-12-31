@@ -389,6 +389,11 @@ class TrainingService(ITrainingService):
                     redis_url=settings.REDIS_URL,
                 )
 
+                db.refresh(job)
+                if job.status == "cancelled":
+                    logger.info(f"Job {job_id} was cancelled; ignoring training result")
+                    return
+
                 # Update job with results
                 if result["status"] == "completed":
                     job.status = "completed"
@@ -416,6 +421,9 @@ class TrainingService(ITrainingService):
 
             except Exception as modal_error:
                 logger.error(f"Modal invocation failed: {modal_error}")
+                db.refresh(job)
+                if job.status == "cancelled":
+                    return
                 job.status = "failed"
                 job.error_message = f"Modal error: {str(modal_error)}"
                 job.completed_at = datetime.utcnow()
