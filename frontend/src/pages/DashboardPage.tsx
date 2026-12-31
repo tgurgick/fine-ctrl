@@ -194,7 +194,7 @@ export const DashboardPage: React.FC = () => {
             {tasks.slice(0, 5).map((task) => (
               <Link
                 key={task.id}
-                to={`/tasks/${task.id}`}
+                to={`/tasks/${task.id}/data`}
                 className="block p-6 hover:bg-neutral-50 transition-colors"
               >
                 <div className="flex items-center justify-between">

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Input, TextArea, Button, Card, useToast } from '../components';
-import { apiClient } from '../api/client';
+import { apiClient, getErrorDetail } from '../api/client';
 
 export const TaskCreatePage: React.FC = () => {
   const [name, setName] = useState('');
@@ -15,15 +15,15 @@ export const TaskCreatePage: React.FC = () => {
     setIsLoading(true);
 
     try {
-      const response = await apiClient.post<{ id: string }>('/api/tasks', {
+      const response = await apiClient.post<{ id: string }>('/api/v1/tasks/', {
         name,
         description,
       });
 
       showToast('Task created successfully!', 'success');
-      navigate(`/tasks/${response.id}`);
-    } catch (error: any) {
-      showToast(error.response?.data?.message || 'Failed to create task', 'error');
+      navigate(`/tasks/${response.id}/data`);
+    } catch (error) {
+      showToast(getErrorDetail(error, 'Failed to create task'), 'error');
     } finally {
       setIsLoading(false);
     }
@@ -63,7 +63,7 @@ export const TaskCreatePage: React.FC = () => {
             <Button type="submit" isLoading={isLoading}>
               Create Task
             </Button>
-            <Button type="button" variant="ghost" onClick={() => navigate('/tasks')}>
+            <Button type="button" variant="ghost" onClick={() => navigate('/dashboard')}>
               Cancel
             </Button>
           </div>

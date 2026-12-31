@@ -1,7 +1,7 @@
 """Dataset routes."""
 from typing import List
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -63,6 +63,28 @@ async def list_datasets(
     """
     datasets = await dataset_service.list_datasets(db, task_id, current_user.id)
     return datasets
+
+
+@router.post("/task/{task_id}/generate", response_model=List[TrainingExampleCreate])
+@limiter.limit("5/minute")
+async def generate_examples(
+    request: Request,
+    task_id: UUID,
+    count: int = Query(10, ge=1, le=50),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+    dataset_service: IDatasetService = Depends(get_dataset_service),
+):
+    """
+    Generate synthetic training examples for a task using the agent.
+
+    **Authentication**: Required
+    **Authorization**: Must own the task
+    **Rate Limit**: 5 requests per minute
+
+    Returns generated examples without saving them; add them to a dataset to keep them.
+    """
+    return await dataset_service.generate_examples(db, task_id, current_user.id, count=count)
 
 
 @router.get("/{dataset_id}", response_model=DatasetDetail)

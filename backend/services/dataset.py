@@ -1,8 +1,7 @@
 """Dataset service for managing training datasets."""
 import logging
 from typing import List
-from uuid import UUID, uuid4
-from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
@@ -53,43 +52,21 @@ class DatasetService(IDatasetService):
                 detail="Resource not found or access denied"
             )
 
-        # Sanitize dataset name
-        safe_name = sanitize_input(dataset_data.name)
+        example_count = len(dataset_data.examples)
+        stats = dataset_data.stats or {}
+        stats["example_count"] = example_count
 
-        # Calculate dataset statistics
-        example_count = len(dataset_data.examples) if dataset_data.examples else 0
-        stats = {
-            "example_count": example_count,
-            "created_from": "manual",  # or "generated", "imported"
-        }
-
-        # Create dataset
         dataset = Dataset(
-            id=uuid4(),
-            user_id=user_id,
             task_id=dataset_data.task_id,
-            name=safe_name,
-            split=dataset_data.split,
+            version=dataset_data.version,
             stats=stats,
-            created_at=datetime.utcnow(),
-            updated_at=datetime.utcnow()
         )
 
         db.add(dataset)
         db.flush()  # Get dataset ID
 
-        # Add training examples
-        if dataset_data.examples:
-            for example_data in dataset_data.examples:
-                example = TrainingExample(
-                    id=uuid4(),
-                    dataset_id=dataset.id,
-                    input_text=sanitize_input(example_data.input_text),
-                    output_text=sanitize_input(example_data.output_text),
-                    metadata=example_data.metadata or {},
-                    created_at=datetime.utcnow()
-                )
-                db.add(example)
+        for example_data in dataset_data.examples:
+            db.add(self._build_example(dataset.id, example_data))
 
         db.commit()
         db.refresh(dataset)
@@ -125,7 +102,7 @@ class DatasetService(IDatasetService):
                 detail="Dataset not found"
             )
 
-        if dataset.user_id != user_id:
+        if dataset.task.user_id != user_id:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Resource not found or access denied"
@@ -202,21 +179,14 @@ class DatasetService(IDatasetService):
         # Create training examples
         created_examples = []
         for example_data in examples:
-            example = TrainingExample(
-                id=uuid4(),
-                dataset_id=dataset_id,
-                input_text=sanitize_input(example_data.input_text),
-                output_text=sanitize_input(example_data.output_text),
-                metadata=example_data.metadata or {},
-                created_at=datetime.utcnow()
-            )
+            example = self._build_example(dataset_id, example_data)
             db.add(example)
             created_examples.append(example)
 
-        # Update dataset stats
-        current_count = dataset.stats.get("example_count", 0)
-        dataset.stats["example_count"] = current_count + len(examples)
-        dataset.updated_at = datetime.utcnow()
+        # Reassign so SQLAlchemy detects the JSON column change
+        stats = dict(dataset.stats or {})
+        stats["example_count"] = stats.get("example_count", 0) + len(examples)
+        dataset.stats = stats
 
         db.commit()
 
@@ -281,6 +251,16 @@ class DatasetService(IDatasetService):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"Example generation failed: {str(e)}"
             )
+
+
+    @staticmethod
+    def _build_example(dataset_id: UUID, example_data: TrainingExampleCreate) -> TrainingExample:
+        return TrainingExample(
+            dataset_id=dataset_id,
+            input=sanitize_input(example_data.input),
+            output=sanitize_input(example_data.output),
+            example_metadata=example_data.example_metadata or {},
+        )
 
 
 # Global service instance

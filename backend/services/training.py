@@ -20,6 +20,7 @@ from backend.schemas.training import (
 )
 from backend.services.interfaces import ITrainingService
 from backend.config import settings
+from backend.database import SessionLocal
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +72,7 @@ class TrainingService(ITrainingService):
         # Verify dataset ownership
         dataset = db.query(Dataset).filter(
             Dataset.id == job_data.dataset_id,
-            Dataset.user_id == user_id,
+            Dataset.task_id == job_data.task_id,
         ).first()
         if not dataset:
             raise ValueError("Dataset not found or access denied")
@@ -105,8 +106,9 @@ class TrainingService(ITrainingService):
 
         logger.info(f"Created training job {job.id} for user {user_id}")
 
-        # Start training asynchronously
-        asyncio.create_task(self._start_training_async(db, job.id))
+        # Start training asynchronously with its own session; the request's
+        # session is closed once the response is sent.
+        asyncio.create_task(self._run_training_job(job.id))
 
         return job
 
@@ -306,6 +308,14 @@ class TrainingService(ITrainingService):
         db.refresh(version)
 
         return version
+
+    async def _run_training_job(self, job_id: UUID) -> None:
+        """Run a training job in a dedicated database session."""
+        db = SessionLocal()
+        try:
+            await self._start_training_async(db, job_id)
+        finally:
+            db.close()
 
     async def _start_training_async(self, db: Session, job_id: UUID) -> None:
         """

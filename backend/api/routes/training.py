@@ -20,6 +20,16 @@ from backend.middleware.rate_limiter import limiter
 router = APIRouter()
 
 
+def _to_http_error(error: ValueError) -> HTTPException:
+    message = str(error)
+    code = (
+        status.HTTP_404_NOT_FOUND
+        if "not found" in message.lower()
+        else status.HTTP_400_BAD_REQUEST
+    )
+    return HTTPException(status_code=code, detail=message)
+
+
 @router.post("/jobs", response_model=TrainingJobResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("5/minute")
 async def create_training_job(
@@ -39,7 +49,10 @@ async def create_training_job(
     Creates a new training job for the specified task and dataset. The job will be
     queued and executed asynchronously. Monitor the job status for progress updates.
     """
-    job = await training_service.create_training_job(db, current_user.id, job_data)
+    try:
+        job = await training_service.create_training_job(db, current_user.id, job_data)
+    except ValueError as e:
+        raise _to_http_error(e)
     return job
 
 
@@ -84,7 +97,10 @@ async def get_training_job(
     Returns detailed information about a training job including status, metrics,
     and error messages if applicable.
     """
-    job = await training_service.get_training_job(db, job_id, current_user.id)
+    try:
+        job = await training_service.get_training_job(db, job_id, current_user.id)
+    except ValueError as e:
+        raise _to_http_error(e)
     return job
 
 
@@ -108,7 +124,10 @@ async def update_training_job(
     Updates training job information. Typically used by the training service
     to update status and metrics as training progresses.
     """
-    job = await training_service.update_training_job(db, job_id, current_user.id, update_data)
+    try:
+        job = await training_service.update_training_job(db, job_id, current_user.id, update_data)
+    except ValueError as e:
+        raise _to_http_error(e)
     return job
 
 
@@ -130,7 +149,10 @@ async def cancel_training_job(
 
     Cancels a training job that is currently queued or in progress.
     """
-    job = await training_service.cancel_training_job(db, job_id, current_user.id)
+    try:
+        job = await training_service.cancel_training_job(db, job_id, current_user.id)
+    except ValueError as e:
+        raise _to_http_error(e)
     return job
 
 
@@ -179,7 +201,10 @@ async def create_model_version(
     Creates a model version record after successful training. This is typically
     called by the training service after model weights are saved.
     """
-    model = await training_service.create_model_version(db, current_user.id, version_data)
+    try:
+        model = await training_service.create_model_version(db, current_user.id, version_data)
+    except ValueError as e:
+        raise _to_http_error(e)
     return model
 
 
