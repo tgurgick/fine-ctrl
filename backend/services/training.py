@@ -357,6 +357,10 @@ class TrainingService(ITrainingService):
             # Get training config
             config = job.config or {}
 
+            # End the read transaction so the connection isn't held for the
+            # whole (potentially hours-long) Modal call.
+            db.commit()
+
             # Subscribe to progress updates
             asyncio.create_task(
                 self._subscribe_to_progress(db, job_id)
