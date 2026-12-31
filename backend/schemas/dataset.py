@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 from uuid import UUID
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
 class TrainingExampleBase(BaseModel):
@@ -11,6 +11,13 @@ class TrainingExampleBase(BaseModel):
     input: str = Field(..., min_length=1)
     output: str = Field(..., min_length=1)
     example_metadata: Optional[Dict[str, Any]] = None
+
+    @field_validator("input", "output")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
 
 
 class TrainingExampleCreate(TrainingExampleBase):

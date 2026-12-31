@@ -102,3 +102,8 @@ class TestGetDataset:
         with pytest.raises(HTTPException) as exc_info:
             await dataset_service.get_dataset(mock_db, dataset.id, uuid4())
         assert exc_info.value.status_code == 404
+
+
+def test_blank_example_rejected():
+    with pytest.raises(ValueError):
+        TrainingExampleCreate(input="   ", output="bug")
