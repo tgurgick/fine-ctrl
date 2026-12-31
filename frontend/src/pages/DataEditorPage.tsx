@@ -131,10 +131,17 @@ export const DataEditorPage: React.FC = () => {
           </p>
         </div>
         <div className="flex gap-3">
-          <Button variant="secondary" onClick={handleGenerateExamples} isLoading={isGenerating}>
+          <Button
+            variant="secondary"
+            onClick={handleGenerateExamples}
+            isLoading={isGenerating}
+            disabled={isSubmitting}
+          >
             Generate Examples
           </Button>
-          <Button onClick={() => setIsModalOpen(true)}>Add Example</Button>
+          <Button onClick={() => setIsModalOpen(true)} disabled={isGenerating}>
+            Add Example
+          </Button>
           {dataset && (
             <Link to={`/tasks/${taskId}/training`}>
               <Button variant="secondary">Go to Training</Button>
@@ -159,7 +166,7 @@ export const DataEditorPage: React.FC = () => {
             <Button
               onClick={handleAddExample}
               isLoading={isSubmitting}
-              disabled={!newInput.trim() || !newOutput.trim()}
+              disabled={isGenerating || !newInput.trim() || !newOutput.trim()}
             >
               Add Example
             </Button>
