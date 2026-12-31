@@ -48,10 +48,8 @@ def test_dataset(test_user_id, test_task):
     """Test dataset."""
     dataset = Dataset(
         id=uuid4(),
-        user_id=test_user_id,
         task_id=test_task.id,
-        name="Test Dataset",
-        split="train",
+        version=1,
     )
     return dataset
 

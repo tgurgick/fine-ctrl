@@ -153,3 +153,11 @@ class APIClient {
 }
 
 export const apiClient = new APIClient();
+
+export const getErrorDetail = (error: unknown, fallback: string): string => {
+  if (axios.isAxiosError(error)) {
+    const detail = error.response?.data?.detail;
+    if (typeof detail === 'string') return detail;
+  }
+  return fallback;
+};

@@ -20,6 +20,7 @@ from backend.schemas.training import (
 )
 from backend.services.interfaces import ITrainingService
 from backend.config import settings
+from backend.database import SessionLocal
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +72,7 @@ class TrainingService(ITrainingService):
         # Verify dataset ownership
         dataset = db.query(Dataset).filter(
             Dataset.id == job_data.dataset_id,
-            Dataset.user_id == user_id,
+            Dataset.task_id == job_data.task_id,
         ).first()
         if not dataset:
             raise ValueError("Dataset not found or access denied")
@@ -105,8 +106,9 @@ class TrainingService(ITrainingService):
 
         logger.info(f"Created training job {job.id} for user {user_id}")
 
-        # Start training asynchronously
-        asyncio.create_task(self._start_training_async(db, job.id))
+        # Start training asynchronously with its own session; the request's
+        # session is closed once the response is sent.
+        asyncio.create_task(self._run_training_job(job.id))
 
         return job
 
@@ -307,6 +309,14 @@ class TrainingService(ITrainingService):
 
         return version
 
+    async def _run_training_job(self, job_id: UUID) -> None:
+        """Run a training job in a dedicated database session."""
+        db = SessionLocal()
+        try:
+            await self._start_training_async(db, job_id)
+        finally:
+            db.close()
+
     async def _start_training_async(self, db: Session, job_id: UUID) -> None:
         """
         Start training job asynchronously.
@@ -347,6 +357,10 @@ class TrainingService(ITrainingService):
             # Get training config
             config = job.config or {}
 
+            # End the read transaction so the connection isn't held for the
+            # whole (potentially hours-long) Modal call.
+            db.commit()
+
             # Subscribe to progress updates
             asyncio.create_task(
                 self._subscribe_to_progress(db, job_id)
@@ -357,19 +371,28 @@ class TrainingService(ITrainingService):
 
             # Import Modal function dynamically
             try:
-                train_function = Function.lookup(
+                # Modal calls block; run them in a thread so the event loop
+                # keeps serving requests while training runs.
+                train_function = await asyncio.to_thread(
+                    Function.lookup,
                     self.modal_app_name,
                     self.modal_function_name,
                 )
 
                 # Call training function
-                result = train_function.remote(
+                result = await asyncio.to_thread(
+                    train_function.remote,
                     job_id=str(job_id),
                     dataset_s3_path=dataset_s3_path,
                     output_s3_path=output_s3_path,
                     config_dict=config,
                     redis_url=settings.REDIS_URL,
                 )
+
+                db.refresh(job)
+                if job.status == "cancelled":
+                    logger.info(f"Job {job_id} was cancelled; ignoring training result")
+                    return
 
                 # Update job with results
                 if result["status"] == "completed":
@@ -398,6 +421,9 @@ class TrainingService(ITrainingService):
 
             except Exception as modal_error:
                 logger.error(f"Modal invocation failed: {modal_error}")
+                db.refresh(job)
+                if job.status == "cancelled":
+                    return
                 job.status = "failed"
                 job.error_message = f"Modal error: {str(modal_error)}"
                 job.completed_at = datetime.utcnow()

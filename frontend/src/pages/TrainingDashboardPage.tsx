@@ -1,19 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { Button, Card, ProgressBar, LoadingSpinner, Table, useToast } from '../components';
-import { apiClient } from '../api/client';
+import { apiClient, getErrorDetail } from '../api/client';
+
+type TrainingStatus = 'queued' | 'training' | 'evaluating' | 'completed' | 'failed' | 'cancelled';
 
 interface TrainingJob {
   id: string;
-  status: 'pending' | 'running' | 'completed' | 'failed';
-  progress: number;
+  dataset_id: string;
+  status: TrainingStatus;
   created_at: string;
-  completed_at?: string;
+  completed_at?: string | null;
+  error_message?: string | null;
   metrics?: {
-    loss: number;
+    progress?: number;
+    loss?: number;
     accuracy?: number;
-  };
+  } | null;
 }
+
+interface Dataset {
+  id: string;
+}
+
+const ACTIVE_STATUSES: TrainingStatus[] = ['queued', 'training', 'evaluating'];
 
 export const TrainingDashboardPage: React.FC = () => {
   const { taskId } = useParams<{ taskId: string }>();
@@ -30,11 +40,11 @@ export const TrainingDashboardPage: React.FC = () => {
 
   const fetchJobs = async () => {
     try {
-      const data = await apiClient.get<TrainingJob[]>(`/api/tasks/${taskId}/training-jobs`);
+      const data = await apiClient.get<TrainingJob[]>(`/api/v1/training/jobs/task/${taskId}`);
       setJobs(Array.isArray(data) ? data : []);
 
       const running = (Array.isArray(data) ? data : []).find(
-        (job: TrainingJob) => job.status === 'running'
+        (job: TrainingJob) => ACTIVE_STATUSES.includes(job.status)
       );
       setCurrentJob(running || null);
     } catch (error) {
@@ -46,12 +56,21 @@ export const TrainingDashboardPage: React.FC = () => {
 
   const handleStartTraining = async () => {
     try {
+      // Datasets are returned newest first; train on the latest one.
+      const datasets = await apiClient.get<Dataset[]>(`/api/v1/datasets/task/${taskId}`);
+      if (!Array.isArray(datasets) || datasets.length === 0) {
+        showToast('Add training data before starting training', 'error');
+        return;
+      }
       showToast('Starting training job...', 'info');
-      await apiClient.post(`/api/tasks/${taskId}/training-jobs`);
+      await apiClient.post('/api/v1/training/jobs', {
+        task_id: taskId,
+        dataset_id: datasets[0].id,
+      });
       showToast('Training started successfully!', 'success');
       fetchJobs();
     } catch (error) {
-      showToast('Failed to start training', 'error');
+      showToast(getErrorDetail(error, 'Failed to start training'), 'error');
     }
   };
 
@@ -59,7 +78,9 @@ export const TrainingDashboardPage: React.FC = () => {
     switch (status) {
       case 'completed':
         return 'text-green-600 bg-green-100';
-      case 'running':
+      case 'queued':
+      case 'training':
+      case 'evaluating':
         return 'text-blue-600 bg-blue-100';
       case 'failed':
         return 'text-red-600 bg-red-100';
@@ -79,7 +100,17 @@ export const TrainingDashboardPage: React.FC = () => {
         </span>
       ),
     },
-    { key: 'progress', header: 'Progress', render: (row: TrainingJob) => `${row.progress}%` },
+    {
+      key: 'progress',
+      header: 'Progress',
+      render: (row: TrainingJob) =>
+        row.metrics?.progress !== undefined ? `${row.metrics.progress}%` : '—',
+    },
+    {
+      key: 'error_message',
+      header: 'Error',
+      render: (row: TrainingJob) => row.error_message || '',
+    },
     {
       key: 'created_at',
       header: 'Created',
@@ -95,15 +126,20 @@ export const TrainingDashboardPage: React.FC = () => {
     <div className="container mx-auto px-4 py-8">
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-3xl font-bold text-gray-900">Training Dashboard</h1>
-        <Button onClick={handleStartTraining} disabled={!!currentJob}>
-          Start Training
-        </Button>
+        <div className="flex gap-3">
+          <Link to={`/tasks/${taskId}/data`}>
+            <Button variant="secondary">Training Data</Button>
+          </Link>
+          <Button onClick={handleStartTraining} disabled={!!currentJob}>
+            Start Training
+          </Button>
+        </div>
       </div>
 
       {currentJob && (
         <Card className="mb-6" title="Current Training Job">
           <div className="space-y-4">
-            <ProgressBar progress={currentJob.progress} label="Training Progress" />
+            <ProgressBar progress={currentJob.metrics?.progress ?? 0} label="Training Progress" />
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
                 <span className="text-gray-600">Status:</span>{' '}
@@ -113,13 +149,13 @@ export const TrainingDashboardPage: React.FC = () => {
                 <span className="text-gray-600">Job ID:</span>{' '}
                 <span className="font-mono text-xs">{currentJob.id}</span>
               </div>
-              {currentJob.metrics && (
+              {currentJob.metrics?.loss !== undefined && (
                 <>
                   <div>
                     <span className="text-gray-600">Loss:</span>{' '}
                     <span className="font-medium">{currentJob.metrics.loss.toFixed(4)}</span>
                   </div>
-                  {currentJob.metrics.accuracy && (
+                  {currentJob.metrics.accuracy !== undefined && (
                     <div>
                       <span className="text-gray-600">Accuracy:</span>{' '}
                       <span className="font-medium">{(currentJob.metrics.accuracy * 100).toFixed(2)}%</span>
